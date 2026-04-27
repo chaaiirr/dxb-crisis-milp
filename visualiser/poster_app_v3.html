@@ -1,0 +1,279 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Dubai Crisis Poster</title>
+<style>
+* { box-sizing: border-box; margin: 0; padding: 0; }
+html, body { width: 100%; height: 100%; background: #0d1017; overflow: hidden; }
+
+/* ── STAGE: full viewport pan/zoom surface ── */
+#stage {
+  position: fixed; inset: 0;
+  overflow: hidden;
+  cursor: grab;
+}
+#stage.grabbing { cursor: grabbing; }
+
+/* ── POSTER WRAP: sized to natural image px, CSS-transformed for pan/zoom ── */
+#poster-wrap {
+  position: absolute;
+  transform-origin: 0 0;
+  /* JS sets: width, height, transform: translate(panX,panY) scale(s) */
+}
+
+/* ── POSTER IMAGE: renders at natural pixel size ── */
+#poster-img {
+  display: block;
+  user-select: none;
+  -webkit-user-drag: none;
+  /* JS sets: width, height to naturalWidth/naturalHeight */
+}
+
+/* ── WIDGET BOX: overlays the poster's white box ── */
+#widget-box {
+  position: absolute;
+  overflow: hidden;
+  /* No border, no background — seamless */
+  /* JS sets: left/top/width/height as % */
+}
+
+/* ── IFRAME: dubai_multiday.html at fixed internal size, CSS-scaled to fit box ── */
+#widget-iframe {
+  position: absolute;
+  top: 0; left: 0;
+  border: none;
+  display: block;
+  /* JS sets: width=IFRAME_W, height=IFRAME_H, transform: scale(s), marginLeft/Top for centering */
+  pointer-events: all;
+}
+
+/* ── HINT: fades in on load, fades out after 3s ── */
+#hint {
+  position: fixed;
+  bottom: 28px; left: 50%;
+  transform: translateX(-50%);
+  background: rgba(5, 8, 18, 0.88);
+  border: 1px solid rgba(255,255,255,0.1);
+  border-radius: 20px;
+  padding: 6px 18px;
+  font-family: 'JetBrains Mono', 'Courier New', monospace;
+  font-size: 10px; letter-spacing: .1em;
+  color: rgba(180,190,210,0.55);
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.5s;
+  white-space: nowrap;
+  z-index: 10;
+}
+#hint.show { opacity: 1; }
+
+/* ── FIT PILL: shows on mousemove, hides after 2s idle ── */
+#fit-pill {
+  position: fixed;
+  bottom: 28px; left: 50%;
+  transform: translateX(-50%);
+  background: rgba(5, 8, 18, 0.88);
+  border: 1px solid rgba(255,255,255,0.13);
+  border-radius: 20px;
+  padding: 6px 18px;
+  font-family: 'JetBrains Mono', 'Courier New', monospace;
+  font-size: 10px; letter-spacing: .1em;
+  color: rgba(180,190,210,0.7);
+  cursor: pointer;
+  opacity: 0;
+  transition: opacity 0.3s;
+  pointer-events: none;
+  white-space: nowrap;
+  z-index: 10;
+}
+#fit-pill.visible { opacity: 1; pointer-events: all; }
+#fit-pill:hover { background: rgba(255,170,0,0.12); color: #ffaa00; border-color: rgba(255,170,0,0.35); }
+</style>
+</head>
+<body>
+
+<div id="stage">
+  <div id="poster-wrap">
+    <img id="poster-img" src="poster.png" alt="Poster" draggable="false">
+    <div id="widget-box">
+      <iframe id="widget-iframe" src="dubai_multiday.html" title="Dubai Flight Map"></iframe>
+    </div>
+  </div>
+</div>
+
+<div id="hint">scroll · drag · F = fit</div>
+<div id="fit-pill" onclick="fitToScreen()">⊡ Fit</div>
+
+<script>
+// ── CONSTANTS ──
+const WHITE_BOX = { left: 30.03, top: 44.94, width: 45.59, height: 35.67 };
+const IFRAME_W = 1280, IFRAME_H = 720; // dubai_multiday.html internal render size
+
+// ── STATE ──
+let scale = 1, panX = 0, panY = 0;
+let imgNW = 0, imgNH = 0;
+
+// ── ELEMENT REFS ──
+const stage        = document.getElementById('stage');
+const posterWrap   = document.getElementById('poster-wrap');
+const posterImg    = document.getElementById('poster-img');
+const widgetBox    = document.getElementById('widget-box');
+const widgetIframe = document.getElementById('widget-iframe');
+const hint         = document.getElementById('hint');
+const fitPill      = document.getElementById('fit-pill');
+
+// ── APPLY TRANSFORM ──
+// Sets the CSS transform on poster-wrap so the poster appears at (panX,panY) scaled by `scale`.
+// poster-wrap is sized to the natural image dimensions; CSS transform handles all visual scaling.
+function applyTransform() {
+  posterWrap.style.width  = imgNW + 'px';
+  posterWrap.style.height = imgNH + 'px';
+  posterWrap.style.transform = `translate(${panX}px,${panY}px) scale(${scale})`;
+}
+
+// ── FIT TO SCREEN ──
+// Scales poster to exactly fill the viewport (no padding, no clipping).
+// Centers it horizontally and vertically.
+function fitToScreen() {
+  const sw = stage.offsetWidth, sh = stage.offsetHeight;
+  scale = Math.min(sw / imgNW, sh / imgNH);
+  panX  = (sw - imgNW * scale) / 2;
+  panY  = (sh - imgNH * scale) / 2;
+  applyTransform();
+  scaleIframe();
+}
+
+// ── SCALE IFRAME ──
+// The iframe renders dubai_multiday.html at IFRAME_W × IFRAME_H internally.
+// We CSS-scale it so it fills the widget box's current rendered pixel dimensions.
+function scaleIframe() {
+  const boxW = widgetBox.offsetWidth;
+  const boxH = widgetBox.offsetHeight;
+  if (boxW < 10 || boxH < 10) return;
+
+  // Cover: use larger ratio so iframe always fills the box edge-to-edge (slight overflow clipped by overflow:hidden)
+  const s = Math.max(boxW / IFRAME_W, boxH / IFRAME_H);
+
+  widgetIframe.style.width  = IFRAME_W + 'px';
+  widgetIframe.style.height = IFRAME_H + 'px';
+  widgetIframe.style.transform = `scale(${s})`;
+  widgetIframe.style.transformOrigin = '0 0';
+
+  // Center within box if aspect ratios differ (letterbox)
+  const scaledW = IFRAME_W * s;
+  const scaledH = IFRAME_H * s;
+  widgetIframe.style.marginLeft = ((boxW - scaledW) / 2) + 'px';
+  widgetIframe.style.marginTop  = ((boxH - scaledH) / 2) + 'px';
+}
+
+// ── APPLY WIDGET BOX ──
+// Positions the widget box over the poster's white area using % of poster natural size.
+// % positioning is relative to poster-wrap which is sized to the natural image dimensions,
+// so the box stays locked to the correct poster region at any zoom level.
+function applyWidgetBox() {
+  widgetBox.style.left   = WHITE_BOX.left   + '%';
+  widgetBox.style.top    = WHITE_BOX.top    + '%';
+  widgetBox.style.width  = WHITE_BOX.width  + '%';
+  widgetBox.style.height = WHITE_BOX.height + '%';
+  scaleIframe();
+}
+
+// Re-scale iframe whenever the box's rendered size changes (zoom, window resize)
+new ResizeObserver(() => scaleIframe()).observe(widgetBox);
+
+// ── POSTER LOAD ──
+posterImg.addEventListener('load', () => {
+  imgNW = posterImg.naturalWidth  || posterImg.width;
+  imgNH = posterImg.naturalHeight || posterImg.height;
+  posterImg.style.width  = imgNW + 'px';
+  posterImg.style.height = imgNH + 'px';
+  fitToScreen();
+  applyWidgetBox();
+  showHint();
+});
+
+posterImg.addEventListener('error', () => {
+  console.error('poster.png failed to load — serve this file via http, not file://');
+});
+
+// ── WINDOW RESIZE ──
+window.addEventListener('resize', () => {
+  if (imgNW > 0) fitToScreen();
+});
+
+// ── F KEY + DOUBLE-CLICK TO FIT ──
+document.addEventListener('keydown', e => {
+  if ((e.key === 'f' || e.key === 'F') && !e.metaKey && !e.ctrlKey) fitToScreen();
+});
+stage.addEventListener('dblclick', e => {
+  // Only reset if clicking the background (not the widget)
+  if (e.target === stage || e.target === posterImg || e.target === posterWrap) fitToScreen();
+});
+
+// ── SCROLL: ZOOM TOWARD CURSOR ──
+stage.addEventListener('wheel', e => {
+  e.preventDefault();
+  const rect = stage.getBoundingClientRect();
+  const mx   = e.clientX - rect.left;
+  const my   = e.clientY - rect.top;
+  // Poster-space coords under the cursor (stays fixed through zoom)
+  const px = (mx - panX) / scale;
+  const py = (my - panY) / scale;
+  // Apply zoom
+  const factor = e.deltaY < 0 ? 1.1 : 0.91;
+  scale = Math.min(8, Math.max(0.05, scale * factor));
+  // Shift pan so cursor stays over the same poster point
+  panX = mx - px * scale;
+  panY = my - py * scale;
+  applyTransform();
+  scaleIframe();
+}, { passive: false });
+
+// ── DRAG: PAN ──
+let dragging = false, dragStartX = 0, dragStartY = 0, panStartX = 0, panStartY = 0;
+
+stage.addEventListener('mousedown', e => {
+  // Only pan when clicking the background — not the widget iframe
+  if (e.target !== stage && e.target !== posterWrap && e.target !== posterImg) return;
+  dragging   = true;
+  dragStartX = e.clientX; dragStartY = e.clientY;
+  panStartX  = panX;      panStartY  = panY;
+  stage.classList.add('grabbing');
+  e.preventDefault();
+});
+
+document.addEventListener('mousemove', e => {
+  if (!dragging) return;
+  panX = panStartX + (e.clientX - dragStartX);
+  panY = panStartY + (e.clientY - dragStartY);
+  applyTransform();
+});
+
+document.addEventListener('mouseup', () => {
+  if (!dragging) return;
+  dragging = false;
+  stage.classList.remove('grabbing');
+});
+
+// ── HINT: shows on load, fades out after 3s ──
+function showHint() {
+  hint.classList.add('show');
+  setTimeout(() => hint.classList.remove('show'), 3000);
+}
+
+// ── FIT PILL: appears on mousemove, hides 2s after last movement ──
+let pillTimer = null;
+
+function showFitPill() {
+  if (hint.classList.contains('show')) return; // don't overlap with hint
+  fitPill.classList.add('visible');
+  clearTimeout(pillTimer);
+  pillTimer = setTimeout(() => fitPill.classList.remove('visible'), 2000);
+}
+
+document.addEventListener('mousemove', showFitPill);
+</script>
+</body>
+</html>

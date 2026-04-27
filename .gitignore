@@ -1,0 +1,6 @@
+.DS_Store
+__MACOSX/
+.superpowers/
+*.pid
+*.log
+*.DS_Store
